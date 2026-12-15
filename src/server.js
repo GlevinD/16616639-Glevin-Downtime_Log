@@ -5,6 +5,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { config, assertRuntimeConfig } = require('./config');
+const { openDb, isInitialized } = require('./db');
 const { createApp } = require('./app');
 
 assertRuntimeConfig(config);
@@ -19,7 +20,19 @@ if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
   process.exit(1);
 }
 
-const app = createApp({ config });
+if (!fs.existsSync(config.dbPath)) {
+  console.error('Database not found at ' + config.dbPath + '. Run "npm run seed" first.');
+  process.exit(1);
+}
+
+const db = openDb(config.dbPath);
+if (!isInitialized(db)) {
+  db.close();
+  console.error('Database is not initialized. Run "npm run seed" first.');
+  process.exit(1);
+}
+
+const app = createApp({ config: config, db: db });
 const server = https.createServer({
   key: fs.readFileSync(keyPath),
   cert: fs.readFileSync(certPath),
@@ -32,6 +45,7 @@ server.listen(config.port, config.host, function () {
 
 function shutdown() {
   server.close(function () {
+    try { db.close(); } catch (e) { /* already closed */ }
     process.exit(0);
   });
   // Do not hang forever on open SSE connections.
