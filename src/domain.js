@@ -12,6 +12,11 @@ function sha256Hex(text) {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+// Supervisor-only operations are also guarded here (defence in depth; the routes guard them too).
+function assertSupervisor(user) {
+  if (!user || user.role !== 'supervisor') throw httpError(403, 'This action requires role: supervisor');
+}
+
 function round1(n) { return Math.round(n * 10) / 10; }
 function round2(n) { return Math.round(n * 100) / 100; }
 
@@ -120,14 +125,19 @@ function getStopTagState(db, plantId, stopId, getTax) {
   }
 
   let relevant = events;
+  let chosenRaw = null;
   if (resRow) {
+    chosenRaw = null;
+    for (let c = 0; c < events.length; c++) {
+      if (events[c].id === resRow.chosen_event_id) { chosenRaw = events[c]; break; }
+    }
     const after = events.filter(function (e) { return e.id > resRow.max_event_id; });
     if (after.length === 0) {
       const chosen = byId[resRow.chosen_event_id] || null;
       return { state: chosen ? 'confirmed' : 'untagged', tag: chosen, tags: decorated, resolution: resolution };
     }
-    // New events arrived after the resolution: evaluate that fresh round on its own.
-    relevant = after;
+    // New events arrived after the resolution: compare them with the supervisor's chosen tag.
+    relevant = chosenRaw ? [chosenRaw].concat(after) : after;
   }
 
   // Dispute = two different (reason, subreason) choices from two different (user, tablet) actors.
@@ -150,6 +160,14 @@ function getStopTagState(db, plantId, stopId, getTax) {
     return { state: 'disputed', tag: null, tags: decorated, resolution: resolution };
   }
   const latest = relevant[relevant.length - 1];
+  if (resRow && chosenRaw && latest.id !== chosenRaw.id) {
+    const chosenChoice = chosenRaw.reason_code + '|' + chosenRaw.subreason_code;
+    const latestChoice = latest.reason_code + '|' + latest.subreason_code;
+    // A newer tag that agrees with the confirmed choice leaves the stop confirmed.
+    if (chosenChoice === latestChoice) {
+      return { state: 'confirmed', tag: byId[chosenRaw.id], tags: decorated, resolution: resolution };
+    }
+  }
   return { state: 'uncontested', tag: byId[latest.id], tags: decorated, resolution: resolution };
 }
 
@@ -295,6 +313,7 @@ function insertResolution(db, params) {
 
 // Supervisor chooses one of the tags on a disputed stop. Both tags stay in tag_events.
 function resolveDispute(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
@@ -320,6 +339,7 @@ function resolveDispute(db, params) {
 // Supervisor confirms a tag: picks an existing event, confirms the latest one, or supplies a new
 // supervisor tag (reason_code + subreason_code) which is appended as an event and confirmed.
 function confirmStop(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
@@ -383,6 +403,7 @@ function replaceClosedStopSegments(db, stop) {
 
 // Splits a closed active stop into contiguous parts. Sum of part minutes must equal the stop duration.
 function splitStop(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
@@ -444,6 +465,7 @@ function splitStop(db, params) {
 
 // Merges two or more adjacent closed active stops on the same machine into a new active stop.
 function mergeStops(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
@@ -643,6 +665,9 @@ function parseAmendment(row) {
 // Current view of a signed shift = frozen snapshot with amendments applied in order.
 function applyAmendmentsToSnapshot(snapshot, amendmentRows, getTax) {
   const view = JSON.parse(JSON.stringify(snapshot));
+  if (!view || !Array.isArray(view.entries)) {
+    throw new Error('Signed snapshot is corrupted (missing entries); run GET /audit/verify');
+  }
   amendmentRows.forEach(function (row) {
     let newValue;
     try { newValue = JSON.parse(row.new_value); } catch (e) { return; }
@@ -794,6 +819,7 @@ function computeChainHash(p) {
 }
 
 function signOffShift(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
@@ -853,6 +879,7 @@ function signOffShift(db, params) {
 }
 
 function createAmendment(db, params) {
+  assertSupervisor(params.user);
   const plantId = params.plantId;
   const user = params.user;
   const now = params.now || Date.now();
