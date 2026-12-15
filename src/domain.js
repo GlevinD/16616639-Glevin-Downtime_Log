@@ -261,6 +261,11 @@ function createTagEvent(db, params) {
   }
   assertStopNotLocked(db, stop, now);
 
+  // Operators must tag from a tablet, and that tablet must belong to the stop's cell.
+  // Supervisors may tag from the web (no tablet_id) or from a valid tablet.
+  if (user.role === 'operator' && !envelope.tablet_id) {
+    throw httpError(400, 'tablet_id is required for operator tags');
+  }
   if (envelope.tablet_id) {
     const tablet = db.prepare('SELECT * FROM tablets WHERE id = ? AND plant_id = ?').get(envelope.tablet_id, plantId);
     if (!tablet) throw httpError(400, 'Unknown tablet_id "' + envelope.tablet_id + '"');

@@ -56,6 +56,9 @@ test('PIN login: short-lived token, role middleware, forbidden token cases', asy
   assert.equal(res.data.error, 'Invalid username or PIN');
   res = await request(ctx.base, 'POST', '/auth/login', { body: { username: 'ravi' } });
   assert.equal(res.status, 400);
+  res = await request(ctx.base, 'POST', '/auth/login', { body: { username: 'x'.repeat(200), pin: '1111' } });
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /username is too long/);
 
   res = await request(ctx.base, 'POST', '/auth/login', { body: { username: 'ravi', pin: '1111' } });
   assert.equal(res.status, 200);
@@ -148,6 +151,11 @@ test('tag validation via API: clear errors, tablet cell scope, unknown v4 accept
   res = await request(ctx.base, 'POST', '/tags', { token: ravi, body: tagBody(6, 'S-1001', 'planned_maint_no_prod', 'pm_calibration_cleaning', { tablet_id: 'TAB-C1' }) });
   assert.equal(res.status, 403);
   assert.match(res.data.error, /supervisor-only/);
+
+  // Operator tags must come from a tablet (prevents bypassing the cell scope via the API).
+  res = await request(ctx.base, 'POST', '/tags', { token: ravi, body: tagBody(12, 'S-1001', 'machine_breakdown', 'mechanical_fault') });
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /tablet_id is required for operator tags/);
 
   // Tablet cell scope: Ravi on TAB-C1 cannot tag S-1003 (cell C2).
   res = await request(ctx.base, 'POST', '/tags', { token: ravi, body: tagBody(7, 'S-1003', 'machine_breakdown', 'electrical_fault', { tablet_id: 'TAB-C1' }) });

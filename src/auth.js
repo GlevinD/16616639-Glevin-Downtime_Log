@@ -64,6 +64,7 @@ function publicUser(row) {
 
 const MAX_FAILURES = 5;
 const FAILURE_WINDOW_MS = 5 * 60 * 1000;
+const MAX_THROTTLE_KEYS = 5000; // bound the in-memory throttle against random-username floods
 
 function createAuth(options) {
   const db = options.db;
@@ -85,6 +86,7 @@ function createAuth(options) {
         throw httpError(400, 'username and pin are required');
       }
       const username = rawUsername.trim().toLowerCase();
+      if (username.length > 64) throw httpError(400, 'username is too long');
       const key = (req.ip || 'unknown') + '|' + username;
       const now = Date.now();
       const recent = (failures.get(key) || []).filter(function (t) { return t > now - FAILURE_WINDOW_MS; });
@@ -103,6 +105,10 @@ function createAuth(options) {
         verifyPin(pin, dummySalt, dummyHash);
       }
       if (!ok) {
+        if (!failures.has(key) && failures.size >= MAX_THROTTLE_KEYS) {
+          const oldestKey = failures.keys().next().value;
+          if (oldestKey !== undefined) failures.delete(oldestKey);
+        }
         recent.push(now);
         failures.set(key, recent);
         throw httpError(401, 'Invalid username or PIN');
