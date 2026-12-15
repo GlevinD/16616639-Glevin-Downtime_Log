@@ -1,0 +1,22 @@
+{
+  "name": "cnc-shop-floor-downtime-log",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The CNC Shop-Floor Downtime Log - offline PWA tablet tagging, supervisor sign-off, manager dashboard",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test tests/shifts.test.js tests/validation.test.js tests/domain.test.js tests/api.test.js",
+    "init-env": "node scripts/init-env.js",
+    "make-icons": "node scripts/make-icons.js",
+    "export-taxonomy": "node scripts/export-taxonomy.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^4.21.2"
+  }
+}
