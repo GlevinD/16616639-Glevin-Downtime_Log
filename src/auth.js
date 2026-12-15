@@ -135,6 +135,7 @@ function createAuth(options) {
       const row = db.prepare('SELECT id, username, display_name, role, plant_id FROM users WHERE id = ? AND active = 1').get(payload.sub);
       if (!row) throw httpError(401, 'Invalid or expired token');
       req.user = publicUser(row);
+      req.tokenExp = payload.exp;
       next();
     } catch (err) {
       next(err);
