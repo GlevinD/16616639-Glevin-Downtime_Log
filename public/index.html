@@ -2,13 +2,218 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="The CNC Shop-Floor Downtime Log - offline tablet tagging, supervisor sign-off, manager dashboard">
   <title>The CNC Shop-Floor Downtime Log</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-  <main>
-    <h1>The CNC Shop-Floor Downtime Log</h1>
-    <p>Scaffold running. Application UI is added in the PWA step.</p>
+  <header class="topbar">
+    <div class="brand">CNC Downtime Log</div>
+    <nav id="mainNav" class="nav hidden" aria-label="Main navigation">
+      <button id="navSupervisor" class="nav-btn hidden" type="button">Supervisor</button>
+      <button id="navDashboard" class="nav-btn hidden" type="button">Dashboard</button>
+    </nav>
+    <div id="userBox" class="userbox hidden">
+      <span id="userLabel" class="user-label"></span>
+      <span id="netBadge" class="badge badge-online">Online</span>
+      <button id="logoutBtn" class="btn btn-small btn-ghost" type="button">Log out</button>
+    </div>
+  </header>
+
+  <div id="offlineNotice" class="offline-notice hidden" role="status">
+    Offline: tags are saved in this tablet's queue and sync automatically when the connection returns.
+    Keep this tab open and do not reload while offline.
+  </div>
+
+  <main id="main">
+    <!-- Login -->
+    <section id="view-login" class="view">
+      <div class="login-card">
+        <h1>Shop-floor downtime log</h1>
+        <p class="muted">Sign in with your user name and PIN. This tablet stores no PIN and no token; only queued tag payloads are kept on the device.</p>
+        <form id="loginForm" autocomplete="off" novalidate>
+          <label for="loginUsername">User</label>
+          <input id="loginUsername" name="username" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. ravi">
+          <label for="loginPin">PIN</label>
+          <input id="loginPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="PIN">
+          <label for="loginTablet">Tablet (for operators)</label>
+          <select id="loginTablet">
+            <option value="TAB-C1">TAB-C1 (Cell C1)</option>
+            <option value="TAB-C2">TAB-C2 (Cell C2)</option>
+            <option value="TAB-C3">TAB-C3 (Cell C3)</option>
+            <option value="TAB-C4">TAB-C4 (Cell C4)</option>
+            <option value="TAB-C5">TAB-C5 (Cell C5)</option>
+            <option value="TAB-C6">TAB-C6 (Cell C6)</option>
+          </select>
+          <button id="loginBtn" class="btn btn-primary btn-big" type="submit">Log in</button>
+          <p id="loginError" class="error-text" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Operator tablet -->
+    <section id="view-tablet" class="view hidden">
+      <div class="tablet-head">
+        <div>
+          <h2 id="tabletTitle">Tablet</h2>
+          <p id="tabletSub" class="muted"></p>
+        </div>
+        <div class="queue-box">
+          <span id="queueBadge" class="badge badge-queue">0 queued</span>
+          <span id="syncStatus" class="muted small"></span>
+        </div>
+      </div>
+
+      <h3>1. Select stop</h3>
+      <div id="stopList" class="stop-list"></div>
+
+      <div id="tagPanel" class="tag-panel hidden">
+        <h3 id="reasonHeading">2. Tap reason</h3>
+        <div id="reasonGrid" class="reason-grid"></div>
+
+        <div id="subPanel" class="sub-panel hidden">
+          <h3 id="subHeading">Tap sub-reason to save</h3>
+          <div id="subGrid" class="reason-grid sub-grid"></div>
+
+          <div id="detailsForm" class="details-form hidden">
+            <p id="detailRule" class="rule-hint"></p>
+            <div id="detailCommentWrap" class="field hidden">
+              <label for="detailComment">Comment (minimum 10 characters)</label>
+              <textarea id="detailComment" rows="2" maxlength="500" placeholder="What happened?"></textarea>
+            </div>
+            <div id="detailPartWrap" class="field hidden">
+              <label for="detailPart">Part number (format PN-12345)</label>
+              <input id="detailPart" type="text" maxlength="32" autocapitalize="characters" placeholder="PN-12345">
+            </div>
+            <p id="detailError" class="error-text" role="alert"></p>
+            <button id="detailSubmit" class="btn btn-primary btn-big" type="button">Save tag</button>
+          </div>
+        </div>
+      </div>
+
+      <p class="muted small tablet-foot">
+        Two taps: reason, then sub-reason. Tags are provisional until confirmed by a supervisor.
+        Queued payloads contain only the tag data (no PIN, no token).
+      </p>
+    </section>
+
+    <!-- Supervisor -->
+    <section id="view-supervisor" class="view hidden">
+      <h2>Supervisor</h2>
+
+      <section class="card">
+        <h3>Disputes</h3>
+        <div id="disputesPanel"></div>
+      </section>
+
+      <section class="card">
+        <h3>Active stops</h3>
+        <p class="muted small">Stops on the left tablet/cell scope keep their tags. Disputed stops are not counted until resolved.</p>
+        <div id="supStopsPanel"></div>
+      </section>
+
+      <section class="card">
+        <h3>Split a stop (non-destructive)</h3>
+        <div class="row">
+          <label>Stop <select id="splitStop"></select></label>
+          <label>Parts in minutes <input id="splitParts" type="text" placeholder="e.g. 30,30"></label>
+          <button id="splitBtn" class="btn btn-primary" type="button">Split stop</button>
+        </div>
+        <p class="muted small">Closed active stops only. Part minutes must be positive whole numbers and sum exactly to the stop duration. The original is kept with status "split"; children start untagged.</p>
+      </section>
+
+      <section class="card">
+        <h3>Merge adjacent stops (non-destructive)</h3>
+        <div class="row">
+          <label>Stops (select 2 or more)<select id="mergeStops" multiple size="6"></select></label>
+          <button id="mergeBtn" class="btn btn-primary" type="button">Merge selected</button>
+        </div>
+        <p class="muted small">Same machine, closed, active, and exactly adjacent in time (next start = previous end). Sources are kept with status "merged".</p>
+      </section>
+
+      <section class="card">
+        <h3>Shift sign-off and amendments</h3>
+        <div class="row">
+          <label>Date <input id="supDate" type="date"></label>
+          <label>Shift
+            <select id="supShift">
+              <option value="A">A (06:00-14:00)</option>
+              <option value="B">B (14:00-22:00)</option>
+              <option value="C">C (22:00-06:00)</option>
+            </select>
+          </label>
+          <button id="supLoadBtn" class="btn" type="button">Load shift</button>
+          <button id="signoffBtn" class="btn btn-primary" type="button">Sign off shift</button>
+        </div>
+        <div id="signoffInfo" class="signoff-info"></div>
+        <div id="amendmentsList" class="amendments-list"></div>
+
+        <h4>File an amendment (signed shifts only)</h4>
+        <div class="amend-form">
+          <label>Stop <select id="amendStop"></select></label>
+          <label>Reason <select id="amendReason"></select></label>
+          <label>Sub-reason <select id="amendSub"></select></label>
+          <label>Comment <textarea id="amendComment" rows="2" maxlength="500"></textarea></label>
+          <label>Part number <input id="amendPart" type="text" maxlength="32" autocapitalize="characters" placeholder="PN-12345"></label>
+          <label>Why (required) <input id="amendWhy" type="text" maxlength="500" placeholder="Explain the correction"></label>
+          <button id="amendBtn" class="btn btn-primary" type="button">File amendment</button>
+          <p id="amendMsg" class="error-text" role="alert"></p>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Audit chain</h3>
+        <button id="auditBtn" class="btn" type="button">Verify audit chain</button>
+        <div id="auditResult" class="audit-result"></div>
+      </section>
+    </section>
+
+    <!-- Manager dashboard -->
+    <section id="view-dashboard" class="view hidden">
+      <h2>Live dashboard</h2>
+      <div class="row dash-controls">
+        <label>Date <input id="dashDate" type="date"></label>
+        <label>Shift
+          <select id="dashShift">
+            <option value="A">A (06:00-14:00)</option>
+            <option value="B">B (14:00-22:00)</option>
+            <option value="C">C (22:00-06:00)</option>
+          </select>
+        </label>
+        <button id="dashRefreshBtn" class="btn" type="button">Refresh</button>
+        <span id="sseBadge" class="badge badge-sse">connecting</span>
+        <span id="dashUpdated" class="muted small"></span>
+      </div>
+
+      <div id="dashCards" class="cards"></div>
+      <div id="dashSignedInfo" class="signed-info"></div>
+
+      <section class="card">
+        <h3>Top drivers (counted tags: confirmed + uncontested)</h3>
+        <div id="dashDrivers"></div>
+      </section>
+
+      <section class="card">
+        <h3>Stops in this shift</h3>
+        <div id="dashEntries" class="table-wrap"></div>
+      </section>
+
+      <section class="card">
+        <h3>Daily report - shifts A, B and C of <span id="dashDailyDate"></span></h3>
+        <div id="dashDaily" class="table-wrap"></div>
+      </section>
+    </section>
   </main>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/js/taxonomy.js" defer></script>
+  <script src="/js/idb.js" defer></script>
+  <script src="/js/app.js" defer></script>
 </body>
 </html>
