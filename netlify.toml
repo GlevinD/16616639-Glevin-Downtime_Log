@@ -1,0 +1,16 @@
+# Netlify build settings.
+#
+# The front end in public/ is a plain HTML/CSS/JS PWA with no build step
+# (public/js/taxonomy.js is already generated and committed), so there is no
+# build command: Netlify installs dependencies with npm (package-lock.json)
+# and publishes public/ as-is.
+#
+# Note: the Express + SQLite API in src/ (HTTPS server on port 8080) is not
+# deployed by this configuration; only the static front end is.
+
+[build]
+  publish = "public"
+
+[build.environment]
+  # package.json "engines" requires Node >= 22; the README documents testing on Node 22.
+  NODE_VERSION = "22"
